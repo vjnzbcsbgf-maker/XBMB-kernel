@@ -25,7 +25,7 @@ const packages = [
 ];
 
 function send(res, code, data, headers={}) {
-  res.writeHead(code, { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff", ...headers });
+  res.writeHead(code, { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff", "x-frame-options":"DENY", "referrer-policy":"no-referrer", ...headers });
   res.end(JSON.stringify(data));
 }
 function cookie(req, name) {
@@ -204,7 +204,7 @@ const server=http.createServer(async(req,res)=>{
     const rel=url.pathname==="/"?"index.html":decodeURIComponent(url.pathname.slice(1));
     const target=path.resolve(WEB,rel);
     if(target!==WEB && !target.startsWith(WEB+path.sep)) { res.writeHead(403); return res.end("Forbidden"); }
-    try { const data=await fs.readFile(target); res.writeHead(200,{"content-type":MIME[path.extname(target)]||"application/octet-stream","x-content-type-options":"nosniff","cache-control":"no-cache"}); res.end(data); }
+    try { const data=await fs.readFile(target); res.writeHead(200,{"content-type":MIME[path.extname(target)]||"application/octet-stream","x-content-type-options":"nosniff","x-frame-options":"DENY","referrer-policy":"no-referrer","cache-control":"no-cache"}); res.end(data); }
     catch { res.writeHead(404); res.end("Not found"); }
   } catch(e) { send(res,500,{error:"Error interno"}); console.error(e); }
 });
