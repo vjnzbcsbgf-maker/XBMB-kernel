@@ -1,7 +1,7 @@
 ENTRY(_start)
 SECTIONS
 {
-    . = 0x40080000;
+    . = 0x40200000;
     .text : ALIGN(4096) {
         KEEP(*(.text.boot))
         *(.text*)
