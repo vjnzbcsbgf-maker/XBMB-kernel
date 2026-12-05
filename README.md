@@ -1,61 +1,61 @@
 # XBMB — XNU / BSD / Mach Based Kernel
 
-XBMB is an independent operating-system research project inspired by the architecture and ideas of XNU, Mach and BSD. It aims to develop its own kernel and userland while reusing only components whose licenses and technical interfaces permit it.
+XBMB is an independent operating-system research project. The long-term goal is an original kernel and userland informed by Mach IPC/VM concepts and BSD interfaces, with upstream components reused only where their licenses and technical boundaries allow it.
 
-## Product direction
+## Current working deliverable: XBMB WebOS Lab 0.2.0-prealpha
 
-**XBMB WebOS is browser-native.** The desktop, shell interface, file manager, PKX interface, settings and system monitor are presented through a web application. There is no requirement for X11, Wayland, KDE or a local graphical compositor for the management desktop.
-
-The Arduino UNO Q (ARM64, Debian 13) is the intended always-on development host. A browser on a phone or computer connects to the UNO Q to access the XBMB control desktop.
-
-## Architecture
-
-- **XBMB Kernel:** independent kernel project; Mach-inspired IPC and VM concepts, BSD-derived interfaces/subsystems where licensing allows.
-- **XBMB WebOS:** browser desktop and window manager UI.
-- **XBMB Shell:** command interface; web terminal must be backed by a narrowly scoped, authenticated command service before it can execute anything.
-- **PKX:** planned package manager, fork/derivative of pkg with XBMB metadata and repository support. It is not implemented yet.
-- **XBMB Lab:** ARM64 container for build tools, tests and QEMU. Docker containers share the host kernel; they do not boot a new kernel. A guest XBMB kernel must run under QEMU or on bare metal.
-- **XBMB Control API:** planned authenticated API for VM lifecycle, logs, package operations and system metrics.
-
-## Current status: WebOS foundation (0.1.0-prealpha)
+The browser-based control desktop is designed for the Arduino UNO Q (ARM64, Debian 13) and can be opened from Safari, Firefox or another modern browser. It does not require X11, Wayland or a local desktop environment.
 
 Implemented:
-- Responsive browser desktop shell with top menu and Dock.
-- Window panels for System, Terminal preview, Files and PKX.
-- Node.js health endpoint reporting host architecture, uptime, load and memory.
-- ARM64-compatible Docker build and Compose configuration.
-- Container runs as an unprivileged user, read-only root filesystem, dropped Linux capabilities, no-new-privileges and loopback-only published port.
+- Responsive desktop UI with System, Terminal, Files, PKX and Lab windows.
+- Password login, HttpOnly/SameSite session cookie, 12-hour session expiry and login throttling.
+- Host health API reporting architecture, CPU model, memory, uptime and load.
+- Restricted terminal command broker. It does not invoke a shell or accept arbitrary host commands.
+- File manager/editor confined to a persistent Docker volume at /workspace; text files are limited to 64 KiB.
+- PKX prototype catalog and package registration/removal. It stores package metadata in the workspace; it does not install executable binaries yet.
+- Authenticated audit endpoint for recent login, terminal, file and PKX events.
+- Docker hardening: non-root user, read-only container root, dropped capabilities, no-new-privileges, PID/memory limits and loopback-only published port.
 
-Not implemented yet:
-- XBMB kernel boot, Mach/BSD subsystem integration or hardware drivers.
-- Real process execution from the web terminal.
-- File browsing or mutation on the host.
-- PKX package installation, repositories or dependency resolver.
-- QEMU guest lifecycle, snapshots or serial console.
-- User authentication and multi-user authorization.
+## Important limitations
 
-The web terminal is deliberately a preview and does not execute host commands. Do not expose the service publicly until authentication, authorization, CSRF protections and audit logging are implemented.
+- There is no bootable XBMB kernel image in this repository.
+- XNU, Mach and BSD have not been merged into a kernel. This is a substantial OS engineering project, not a configuration toggle.
+- PKX has no binary package format, dependency solver, signing, remote repository client or executable installer yet.
+- The Lab panel reports the virtualization state; it does not start QEMU guests yet.
+- No Firefox desktop is streamed from the UNO Q. WebOS itself is the browser desktop; links can be opened by the client device.
+- No host shell, Docker socket or full host filesystem is exposed to the web application.
 
-## Run on the UNO Q
+Docker containers share the Linux kernel of their host. To boot a separate XBMB kernel, the project needs a kernel image plus a root filesystem and a QEMU system runner (or bare-metal boot support). On the UNO Q, QEMU TCG is the portable starting point; KVM must not be assumed available.
 
-From the repository directory:
+## Deploy on the UNO Q
+
+```sh
+git clone https://github.com/vjnzbcsbgf-maker/XBMB-kernel.git
+cd XBMB-kernel
+cp .env.example .env
+```
+
+Edit .env and set a unique, long password for XBMB_PASSWORD. Then run:
 
 ```sh
 docker compose up -d --build
 docker compose ps
-curl -fsS http://127.0.0.1:8088/api/health
+curl -i http://127.0.0.1:8088/api/session
 ```
 
-Open locally at `http://127.0.0.1:8088`. The Compose port is bound to loopback only. To access it remotely, use a private Tailscale Serve configuration after confirming the service is reachable locally; do not publish port 8088 to the public Internet.
+Open http://127.0.0.1:8088 on the UNO Q itself. Compose binds only to loopback. For remote access, put it behind a private Tailscale Serve endpoint; do not publish port 8088 to the public Internet.
 
-## Development principles
+## Architecture / next engineering milestones
 
-1. Keep the browser desktop separate from privileged host operations.
-2. Never expose a raw shell, Docker socket, or host filesystem to the browser.
-3. Run kernel builds and guest VMs in isolated, resource-limited workers.
-4. Keep upstream BSD/XNU attribution and license notices with every imported component.
-5. Test kernel code in QEMU before attempting hardware boot.
+1. Kernel specification: define CPU/boot target, ABI, memory model, scheduler, IPC, VFS and driver boundary.
+2. Bootable ARM64 guest: minimal kernel entry, serial console and QEMU TCG test image.
+3. Userland: init, libc/ABI boundary, process model, shell and filesystem tools.
+4. PKX: signed repository metadata, package archive format, dependency solver and transactional install/rollback.
+5. QEMU Lab runner: isolated guest lifecycle, resource limits, snapshots and serial console; never expose the Docker socket.
+6. WebOS integration: guest console, logs, image management and role-based user access.
 
-## Repository
+## Security notes
 
-https://github.com/vjnzbcsbgf-maker/XBMB-kernel
+The web app is a private lab service, not an Internet-facing multi-tenant platform. Keep it behind Tailscale or another authenticated private access layer. The session store is in-memory and resets on container restart. Audit events are stored in the private workspace volume. Review the code before placing sensitive data in the workspace.
+
+Repository: https://github.com/vjnzbcsbgf-maker/XBMB-kernel
