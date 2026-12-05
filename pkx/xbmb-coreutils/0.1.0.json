@@ -1,0 +1,1 @@
+{"name":"xbmb-coreutils","version":"0.1.0","kind":"meta","description":"Userland utilities package specification.","dependencies":["xbmb-base"],"status":"prototype"}
