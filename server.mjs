@@ -119,7 +119,7 @@ async function api(req,res,url) {
     const kernel=path.join(WORKSPACE,"guest","xbmb.elf");
     try { await fs.access(kernel); } catch { return send(res,400,{error:"Primero compila el kernel ARM64"}); }
     try { await fs.unlink(path.join(WORKSPACE,"guest","serial.log")); } catch {}
-    const args=["-machine","virt,accel=tcg","-cpu","cortex-a57","-m","256M","-display","none","-monitor","none","-serial","file:"+path.join(WORKSPACE,"guest","serial.log"),"-no-reboot","-device","loader,file="+kernel+",cpu-num=0"];
+    const args=["-machine","virt,accel=tcg","-bios","none","-cpu","cortex-a57","-m","256M","-display","none","-monitor","none","-serial","file:"+path.join(WORKSPACE,"guest","serial.log"),"-no-reboot","-device","loader,file="+kernel+",cpu-num=0"];
     const child=spawn("qemu-system-aarch64",args,{cwd:WORKSPACE,stdio:["ignore","pipe","pipe"]});
     qemuProcess=child; labLog="QEMU TCG starting\n";
     child.stdout.on("data",chunk=>{labLog=(labLog+chunk.toString()).slice(-12000);});
