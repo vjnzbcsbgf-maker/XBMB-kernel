@@ -18,14 +18,14 @@ Implemented:
 
 ## Important limitations
 
-- There is no bootable XBMB kernel image in this repository.
+- The repository now includes a minimal freestanding ARM64 early-boot kernel target. It is not yet a complete operating-system kernel.
 - XNU, Mach and BSD have not been merged into a kernel. This is a substantial OS engineering project, not a configuration toggle.
 - PKX has no binary package format, dependency solver, signing, remote repository client or executable installer yet.
-- The Lab panel reports the virtualization state; it does not start QEMU guests yet.
+- The Lab panel cross-compiles a small freestanding AArch64 boot-test ELF and starts it under QEMU TCG with a PL011 serial log. The current guest is an early-boot proof only, not a usable general-purpose operating system.
 - No Firefox desktop is streamed from the UNO Q. WebOS itself is the browser desktop; links can be opened by the client device.
 - No host shell, Docker socket or full host filesystem is exposed to the web application.
 
-Docker containers share the Linux kernel of their host. To boot a separate XBMB kernel, the project needs a kernel image plus a root filesystem and a QEMU system runner (or bare-metal boot support). On the UNO Q, QEMU TCG is the portable starting point; KVM must not be assumed available.
+Docker containers share the Linux kernel of their host. The Lab builds the early-boot ELF and boots it with QEMU TCG. It currently prints a serial banner and halts; there is no root filesystem or userspace yet. On the UNO Q, QEMU TCG is the portable starting point; KVM must not be assumed available.
 
 ## Deploy on the UNO Q
 
@@ -48,10 +48,10 @@ Open http://127.0.0.1:8088 on the UNO Q itself. Compose binds only to loopback. 
 ## Architecture / next engineering milestones
 
 1. Kernel specification: define CPU/boot target, ABI, memory model, scheduler, IPC, VFS and driver boundary.
-2. Bootable ARM64 guest: minimal kernel entry, serial console and QEMU TCG test image.
+2. Kernel foundations: exception vectors, MMU setup, physical memory allocator and interrupt controller support.
 3. Userland: init, libc/ABI boundary, process model, shell and filesystem tools.
 4. PKX: signed repository metadata, package archive format, dependency solver and transactional install/rollback.
-5. QEMU Lab runner: isolated guest lifecycle, resource limits, snapshots and serial console; never expose the Docker socket.
+5. QEMU Lab runner: isolated guest lifecycle, resource limits, snapshots and serial console; never expose the Docker socket. (Current TCG boot/stop and serial output are implemented.)
 6. WebOS integration: guest console, logs, image management and role-based user access.
 
 ## Security notes
