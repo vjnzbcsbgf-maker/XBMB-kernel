@@ -5,7 +5,7 @@ This directory contains the first freestanding AArch64 kernel experiment.
 ## Current behavior
 
 - QEMU `virt` machine, Cortex-A57 CPU, TCG acceleration.
-- Entry point at `0x40080000`.
+- Entry point at `0x40200000`.
 - Establishes a private 64 KiB boot stack.
 - Writes a boot banner through the QEMU PL011 UART at `0x09000000`.
 - Halts in a `WFE` loop.
