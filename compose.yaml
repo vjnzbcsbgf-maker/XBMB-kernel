@@ -1,0 +1,16 @@
+services:
+  xbmb-web:
+    build: .
+    container_name: xbmb-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8088:8080"
+    environment:
+      PORT: "8080"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
