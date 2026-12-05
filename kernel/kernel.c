@@ -5,7 +5,7 @@
 #define UART_FR (*(volatile uint32_t *)(PL011_BASE + 0x18))
 #define UART_FR_TXFF (1U << 5)
 
-__attribute__((section(".bss.stack"), aligned(16)))
+__attribute__((section(".bss.stack"), aligned(16), used))
 static uint8_t boot_stack[65536];
 
 extern uint8_t boot_stack_top[];
