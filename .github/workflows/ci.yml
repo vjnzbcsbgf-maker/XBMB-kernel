@@ -26,6 +26,10 @@ jobs:
           node --check tests/api-smoke.mjs
       - name: Run authenticated API smoke test
         run: node tests/api-smoke.mjs
+      - name: Validate Compose and build container image
+        run: |
+          docker compose --env-file .env.example config --quiet
+          docker build -t xbmb-webos:ci .
       - name: Install ARM64 build and QEMU tools
         run: |
           sudo apt-get update
