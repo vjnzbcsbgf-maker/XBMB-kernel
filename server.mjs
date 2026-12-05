@@ -11,6 +11,7 @@ const WEB = path.join(ROOT, "web");
 const WORKSPACE = process.env.WORKSPACE || "/workspace";
 const PASSWORD = process.env.XBMB_PASSWORD || "";
 const PORT = Number(process.env.PORT || 8080);
+const VERSION = "1.0.0";
 const sessions = new Map();
 const loginAttempts = new Map();
 let qemuProcess = null;
@@ -49,6 +50,11 @@ function safePath(input="") {
   const full = path.resolve(WORKSPACE, clean);
   if (full !== WORKSPACE && !full.startsWith(WORKSPACE + path.sep)) throw new Error("Ruta fuera del workspace");
   return { clean, full };
+}
+async function assertNoSymlinks(full) {
+  const rel=path.relative(WORKSPACE,full).split(path.sep).filter(Boolean);
+  let cursor=WORKSPACE;
+  for (const part of rel) { cursor=path.join(cursor,part); try { const st=await fs.lstat(cursor); if(st.isSymbolicLink()) throw new Error("No se permiten enlaces simbólicos en el workspace"); } catch(e) { if(e.code==="ENOENT") break; throw e; } }
 }
 async function audit(action, detail={}) { const entry={time:new Date().toISOString(),action,...detail}; await fs.appendFile(path.join(WORKSPACE,".xbmb-audit.jsonl"),JSON.stringify(entry)+"\n",{mode:0o600}); }
 async function ensureWorkspace() {
@@ -139,7 +145,7 @@ async function api(req,res,url) {
   }
   if (url.pathname === "/api/health" && req.method === "GET") {
     const total=os.totalmem(), free=os.freemem();
-    return send(res,200,{name:"XBMB WebOS Lab",version:"0.2.0-prealpha",status:"online",platform:process.platform,arch:process.arch,hostname:os.hostname(),uptime:Math.floor(os.uptime()),load:os.loadavg(),memory:{total,free,used:total-free},cpu:os.cpus()[0]?.model || "unknown",kernel:qemuProcess ? "XBMB ARM64 early-boot guest (QEMU TCG)" : "host-kernel (XBMB guest not booted)",workspace:WORKSPACE});
+    return send(res,200,{name:"XBMB WebOS Lab",version:VERSION,status:"online",platform:process.platform,arch:process.arch,hostname:os.hostname(),uptime:Math.floor(os.uptime()),load:os.loadavg(),memory:{total,free,used:total-free},cpu:os.cpus()[0]?.model || "unknown",kernel:qemuProcess ? "XBMB ARM64 early-boot guest (QEMU TCG)" : "Linux host kernel (XBMB guest stopped)",workspace:WORKSPACE});
   }
   if (url.pathname === "/api/terminal" && req.method === "POST") {
     let data; try { data=await body(req,4096); } catch { return send(res,400,{error:"Entrada inválida"}); }
@@ -147,14 +153,14 @@ async function api(req,res,url) {
     if (!cmd || cmd.length>300) return send(res,400,{error:"Comando vacío o demasiado largo"});
     let output="";
     if (cmd==="help") output="Comandos disponibles: help, version, uname, pwd, ls, cat <archivo>, status, pkx list";
-    else if (cmd==="version") output="XBMB WebOS Lab 0.2.0-prealpha";
+    else if (cmd==="version") output="XBMB WebOS 1.0.0";
     else if (cmd==="uname") output=`${os.type()} ${os.release()} ${os.arch()}`;
     else if (cmd==="pwd") output="/workspace";
     else if (cmd==="ls") { const names=await fs.readdir(WORKSPACE); output=names.sort().join("  ") || "(workspace vacío)"; }
-    else if (cmd==="status") output=`Host: ${os.hostname()}\nPlatform: ${process.platform}/${process.arch}\nRAM libre: ${Math.round(os.freemem()/1024/1024)} MiB\nKernel XBMB: no iniciado`;
-    else if (cmd==="pkx list") { const installed=await packageState(); output=installed.length ? installed.map(p=>p.name+" "+p.version).join("\n") : "No hay paquetes registrados."; }
+    else if (cmd==="status") output=`Host: ${os.hostname()}\nPlatform: ${process.platform}/${process.arch}\nRAM libre: ${Math.round(os.freemem()/1024/1024)} MiB\nXBMB guest: ${qemuProcess ? "QEMU TCG activo" : "detenido"}`;
+    else if (cmd==="pkx list") { const installed=await packageState(); output=installed.length ? installed.map(p=>p.name+" "+p.version+" ["+p.type+"]").join("\n") : "No hay paquetes registrados."; }\n    else if (cmd.startsWith("pkx search ")) { const q=cmd.slice(11).toLowerCase(); output=packages.filter(p=>(p.name+" "+p.description).toLowerCase().includes(q)).map(p=>p.name+" "+p.version+" — "+p.description).join("\n") || "Sin resultados."; }
     else if (cmd.startsWith("cat ")) {
-      try { const {full}=safePath(cmd.slice(4).trim()); const stat=await fs.stat(full); if (!stat.isFile() || stat.size>32768) throw new Error("Sólo archivos de hasta 32 KiB"); output=await fs.readFile(full,"utf8"); }
+      try { const {full}=safePath(cmd.slice(4).trim()); await assertNoSymlinks(full); const stat=await fs.stat(full); if (!stat.isFile() || stat.size>32768) throw new Error("Sólo archivos de hasta 32 KiB"); output=await fs.readFile(full,"utf8"); }
       catch(e) { output="cat: "+e.message; }
     } else output="Comando no permitido. Escribe help. No se ejecutan comandos arbitrarios ni shell del host.";
     await audit("terminal.command",{command:cmd.split(/\s+/)[0]});
@@ -167,17 +173,17 @@ async function api(req,res,url) {
         const items=await fs.readdir(WORKSPACE,{withFileTypes:true});
         return send(res,200,{path:"",items:items.filter(x=>!x.name.startsWith(".")).map(x=>({name:x.name,type:x.isDirectory()?"directory":"file"}))});
       }
-      const {full,clean}=safePath(dir), items=await fs.readdir(full,{withFileTypes:true});
+      const {full,clean}=safePath(dir); await assertNoSymlinks(full); const items=await fs.readdir(full,{withFileTypes:true});
       return send(res,200,{path:clean,items:items.map(x=>({name:x.name,type:x.isDirectory()?"directory":"file"}))});
     } catch(e) { return send(res,400,{error:e.message}); }
   }
   if (url.pathname === "/api/files/read" && req.method === "GET") {
-    try { const {full,clean}=safePath(url.searchParams.get("path") || ""); const st=await fs.stat(full); if(!st.isFile()||st.size>65536) throw new Error("Archivo no válido o supera 64 KiB"); return send(res,200,{path:clean,content:await fs.readFile(full,"utf8")}); }
+    try { const {full,clean}=safePath(url.searchParams.get("path") || ""); await assertNoSymlinks(full); const st=await fs.stat(full); if(!st.isFile()||st.size>65536) throw new Error("Archivo no válido o supera 64 KiB"); return send(res,200,{path:clean,content:await fs.readFile(full,"utf8")}); }
     catch(e) { return send(res,400,{error:e.message}); }
   }
-  if (url.pathname === "/api/files/write" && req.method === "POST") {
+  if (url.pathname === "/api/files/mkdir" && req.method === "POST") {\n    let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }\n    try { const {full,clean}=safePath(data.path); await assertNoSymlinks(full); await fs.mkdir(full,{recursive:false}); await audit("file.mkdir",{path:clean}); return send(res,200,{ok:true,path:clean}); } catch(e) { return send(res,400,{error:e.message}); }\n  }\n  if (url.pathname === "/api/files/delete" && req.method === "POST") {\n    let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }\n    try { const {full,clean}=safePath(data.path); await assertNoSymlinks(full); await fs.rm(full,{recursive:false,force:false}); await audit("file.delete",{path:clean}); return send(res,200,{ok:true,path:clean}); } catch(e) { return send(res,400,{error:e.message}); }\n  }\n  if (url.pathname === "/api/files/write" && req.method === "POST") {
     let data; try { data=await body(req,70000); } catch { return send(res,400,{error:"Entrada inválida"}); }
-    try { const {full,clean}=safePath(data.path); if(typeof data.content!=="string"||Buffer.byteLength(data.content)>65536) throw new Error("Contenido inválido (máximo 64 KiB)"); await fs.mkdir(path.dirname(full),{recursive:true}); await fs.writeFile(full,data.content,{mode:0o600}); await audit("file.write",{path:clean}); return send(res,200,{ok:true,path:clean}); }
+    try { const {full,clean}=safePath(data.path); if(typeof data.content!=="string"||Buffer.byteLength(data.content)>65536) throw new Error("Contenido inválido (máximo 64 KiB)"); await fs.mkdir(path.dirname(full),{recursive:true}); await assertNoSymlinks(full); await fs.writeFile(full,data.content,{mode:0o600,flag:"w"}); await audit("file.write",{path:clean}); return send(res,200,{ok:true,path:clean}); }
     catch(e) { return send(res,400,{error:e.message}); }
   }
   if (url.pathname === "/api/pkx" && req.method === "GET") {
