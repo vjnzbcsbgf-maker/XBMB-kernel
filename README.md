@@ -20,7 +20,7 @@ This 1.0 release is a usable **WebOS control environment and kernel lab**, not a
 ## What the kernel does today
 
 The current guest is an early-boot proof for QEMU virt / AArch64:
-- Enters at 0x40080000.
+- Enters at 0x40200000.
 - Sets up a private 64 KiB stack.
 - Writes a banner to the PL011 UART.
 - Halts in a WFE loop.
