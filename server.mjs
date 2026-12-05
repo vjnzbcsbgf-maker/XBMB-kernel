@@ -100,7 +100,7 @@ async function api(req,res,url) {
     const out=path.join(WORKSPACE,"guest");
     await fs.mkdir(out,{recursive:true});
     try { await fs.unlink(path.join(out,"xbmb.elf")); } catch {}
-    const child=spawn("make",["-B","-C",path.join(ROOT,"kernel"),"OUT="+out],{cwd:ROOT,env:{...process.env,CROSS_COMPILE:"aarch64-linux-gnu-"},stdio:["ignore","pipe","pipe"]});
+    const child=spawn("make",["-B","-C",path.join(ROOT,"kernel"),"OUT="+out],{cwd:ROOT,env:{...process.env,CROSS_COMPILE:(os.arch()==="arm64" ? "" : "aarch64-linux-gnu-")},stdio:["ignore","pipe","pipe"]});
     let output="";
     const collect=chunk=>{ output=(output+chunk.toString()).slice(-12000); };
     child.stdout.on("data",collect); child.stderr.on("data",collect);
