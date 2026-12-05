@@ -1,28 +1,154 @@
 import http from "node:http";
-import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
 import os from "node:os";
+import crypto from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("./web/", import.meta.url).pathname;
-const types = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml" };
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, "http://localhost");
-  if (url.pathname === "/api/health") {
-    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-    res.end(JSON.stringify({ name: "XBMB WebOS Lab", status: "online", platform: process.platform, arch: process.arch, uptime: Math.floor(os.uptime()), load: os.loadavg(), memory: { total: os.totalmem(), free: os.freemem() } }));
-    return;
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const WEB = path.join(ROOT, "web");
+const WORKSPACE = process.env.WORKSPACE || "/workspace";
+const PASSWORD = process.env.XBMB_PASSWORD || "";
+const PORT = Number(process.env.PORT || 8080);
+const sessions = new Map();
+const loginAttempts = new Map();
+const MIME = { ".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".json":"application/json; charset=utf-8", ".svg":"image/svg+xml" };
+const packages = [
+  { name:"xbmb-base", version:"0.1.0", description:"Metadatos y estructura base del userland XBMB.", status:"prototype" },
+  { name:"xbmb-shell", version:"0.1.0", description:"Especificación inicial de la shell XBMB.", status:"prototype" },
+  { name:"xbmb-coreutils", version:"0.1.0", description:"Utilidades de espacio de usuario (paquete de prueba).", status:"prototype" },
+  { name:"pkx", version:"0.1.0", description:"Cliente y formato de manifiestos PKX.", status:"prototype" }
+];
+
+function send(res, code, data, headers={}) {
+  res.writeHead(code, { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "x-content-type-options":"nosniff", ...headers });
+  res.end(JSON.stringify(data));
+}
+function cookie(req, name) {
+  const raw = req.headers.cookie || "";
+  for (const part of raw.split(";")) { const [k,...v] = part.trim().split("="); if (k === name) return decodeURIComponent(v.join("=")); }
+  return "";
+}
+function token(req) { const t = cookie(req, "xbmb_session"); return sessions.get(t); }
+function equalSecret(a,b) {
+  const x=Buffer.from(String(a)), y=Buffer.from(String(b));
+  return x.length===y.length && crypto.timingSafeEqual(x,y);
+}
+async function body(req, limit=16384) {
+  let data=""; for await (const chunk of req) { data += chunk; if (Buffer.byteLength(data)>limit) throw new Error("Request too large"); }
+  return data ? JSON.parse(data) : {};
+}
+function safePath(input="") {
+  if (typeof input !== "string" || input.includes("\\0") || input.length > 240) throw new Error("Ruta no válida");
+  const clean = path.posix.normalize("/" + input.replaceAll("\\","/")).replace(/^\/+/, "");
+  if (!clean || clean === "." || clean.split("/").some(p => p.startsWith("."))) throw new Error("Ruta reservada o vacía");
+  const full = path.resolve(WORKSPACE, clean);
+  if (full !== WORKSPACE && !full.startsWith(WORKSPACE + path.sep)) throw new Error("Ruta fuera del workspace");
+  return { clean, full };
+}
+async function ensureWorkspace() {
+  await fs.mkdir(WORKSPACE, { recursive:true });
+  await fs.mkdir(path.join(WORKSPACE, "packages"), { recursive:true });
+  const state = path.join(WORKSPACE, ".xbmb-packages.json");
+  try { await fs.access(state); } catch { await fs.writeFile(state, "[]\n", { mode:0o600 }); }
+}
+async function packageState() {
+  try { return JSON.parse(await fs.readFile(path.join(WORKSPACE, ".xbmb-packages.json"), "utf8")); } catch { return []; }
+}
+async function savePackageState(state) {
+  await fs.writeFile(path.join(WORKSPACE, ".xbmb-packages.json"), JSON.stringify(state,null,2)+"\n", { mode:0o600 });
+}
+async function api(req,res,url) {
+  if (url.pathname === "/api/login" && req.method === "POST") {
+    const ip = req.socket.remoteAddress || "unknown", now = Date.now();
+    const attempt = loginAttempts.get(ip) || { count:0, until:0 };
+    if (attempt.until > now) return send(res,429,{error:"Demasiados intentos. Espera unos minutos."});
+    let data; try { data=await body(req); } catch { return send(res,400,{error:"JSON inválido"}); }
+    if (!PASSWORD) return send(res,503,{error:"XBMB_PASSWORD no está configurada en el servidor."});
+    if (!equalSecret(data.password || "", PASSWORD)) {
+      attempt.count++; if (attempt.count >= 5) { attempt.count=0; attempt.until=now+300000; }
+      loginAttempts.set(ip,attempt); return send(res,401,{error:"Contraseña incorrecta"});
+    }
+    loginAttempts.delete(ip);
+    const id=crypto.randomBytes(32).toString("hex");
+    sessions.set(id,{created:now});
+    return send(res,200,{ok:true},{ "set-cookie":`xbmb_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` });
   }
-  const requested = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1));
-  const path = normalize(join(root, requested));
-  if (!path.startsWith(root)) { res.writeHead(403); res.end("Forbidden"); return; }
+  if (url.pathname === "/api/session" && req.method === "GET") return send(res,200,{authenticated:!!token(req),configured:!!PASSWORD});
+  if (url.pathname === "/api/logout" && req.method === "POST") {
+    const id=cookie(req,"xbmb_session"); sessions.delete(id);
+    return send(res,200,{ok:true},{ "set-cookie":"xbmb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" });
+  }
+  if (!token(req)) return send(res,401,{error:"Autenticación requerida"});
+  if (url.pathname === "/api/health" && req.method === "GET") {
+    const total=os.totalmem(), free=os.freemem();
+    return send(res,200,{name:"XBMB WebOS Lab",version:"0.2.0-prealpha",status:"online",platform:process.platform,arch:process.arch,hostname:os.hostname(),uptime:Math.floor(os.uptime()),load:os.loadavg(),memory:{total,free,used:total-free},cpu:os.cpus()[0]?.model || "unknown",kernel:"host-kernel (XBMB guest not booted)",workspace:WORKSPACE});
+  }
+  if (url.pathname === "/api/terminal" && req.method === "POST") {
+    let data; try { data=await body(req,4096); } catch { return send(res,400,{error:"Entrada inválida"}); }
+    const cmd=String(data.command || "").trim();
+    if (!cmd || cmd.length>300) return send(res,400,{error:"Comando vacío o demasiado largo"});
+    let output="";
+    if (cmd==="help") output="Comandos disponibles: help, version, uname, pwd, ls, cat <archivo>, status, pkx list";
+    else if (cmd==="version") output="XBMB WebOS Lab 0.2.0-prealpha";
+    else if (cmd==="uname") output=`${os.type()} ${os.release()} ${os.arch()}`;
+    else if (cmd==="pwd") output="/workspace";
+    else if (cmd==="ls") { const names=await fs.readdir(WORKSPACE); output=names.sort().join("  ") || "(workspace vacío)"; }
+    else if (cmd==="status") output=`Host: ${os.hostname()}\nPlatform: ${process.platform}/${process.arch}\nRAM libre: ${Math.round(os.freemem()/1024/1024)} MiB\nKernel XBMB: no iniciado`;
+    else if (cmd==="pkx list") { const installed=await packageState(); output=installed.length ? installed.map(p=>p.name+" "+p.version).join("\n") : "No hay paquetes registrados."; }
+    else if (cmd.startsWith("cat ")) {
+      try { const {full}=safePath(cmd.slice(4).trim()); const stat=await fs.stat(full); if (!stat.isFile() || stat.size>32768) throw new Error("Sólo archivos de hasta 32 KiB"); output=await fs.readFile(full,"utf8"); }
+      catch(e) { output="cat: "+e.message; }
+    } else output="Comando no permitido. Escribe help. No se ejecutan comandos arbitrarios ni shell del host.";
+    return send(res,200,{ok:true,output});
+  }
+  if (url.pathname === "/api/files" && req.method === "GET") {
+    const dir=url.searchParams.get("path") || "";
+    try {
+      if (!dir) {
+        const items=await fs.readdir(WORKSPACE,{withFileTypes:true});
+        return send(res,200,{path:"",items:items.filter(x=>!x.name.startsWith(".")).map(x=>({name:x.name,type:x.isDirectory()?"directory":"file"}))});
+      }
+      const {full,clean}=safePath(dir), items=await fs.readdir(full,{withFileTypes:true});
+      return send(res,200,{path:clean,items:items.map(x=>({name:x.name,type:x.isDirectory()?"directory":"file"}))});
+    } catch(e) { return send(res,400,{error:e.message}); }
+  }
+  if (url.pathname === "/api/files/read" && req.method === "GET") {
+    try { const {full,clean}=safePath(url.searchParams.get("path") || ""); const st=await fs.stat(full); if(!st.isFile()||st.size>65536) throw new Error("Archivo no válido o supera 64 KiB"); return send(res,200,{path:clean,content:await fs.readFile(full,"utf8")}); }
+    catch(e) { return send(res,400,{error:e.message}); }
+  }
+  if (url.pathname === "/api/files/write" && req.method === "POST") {
+    let data; try { data=await body(req,70000); } catch { return send(res,400,{error:"Entrada inválida"}); }
+    try { const {full,clean}=safePath(data.path); if(typeof data.content!=="string"||Buffer.byteLength(data.content)>65536) throw new Error("Contenido inválido (máximo 64 KiB)"); await fs.mkdir(path.dirname(full),{recursive:true}); await fs.writeFile(full,data.content,{mode:0o600}); return send(res,200,{ok:true,path:clean}); }
+    catch(e) { return send(res,400,{error:e.message}); }
+  }
+  if (url.pathname === "/api/pkx" && req.method === "GET") {
+    const installed=await packageState();
+    return send(res,200,{packages:packages.map(p=>({...p,installed:installed.some(x=>x.name===p.name)}))});
+  }
+  if (url.pathname === "/api/pkx/install" && req.method === "POST") {
+    let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }
+    const pkg=packages.find(p=>p.name===data.name); if(!pkg) return send(res,404,{error:"Paquete no encontrado"});
+    const state=await packageState(); if(!state.some(p=>p.name===pkg.name)) state.push({name:pkg.name,version:pkg.version,installedAt:new Date().toISOString(),type:"manifest-only"});
+    await savePackageState(state);
+    return send(res,200,{ok:true,message:"Manifiesto registrado. Este prototipo no instala binarios ejecutables.",installed:state});
+  }
+  if (url.pathname === "/api/pkx/remove" && req.method === "POST") {
+    let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }
+    const state=(await packageState()).filter(p=>p.name!==data.name); await savePackageState(state); return send(res,200,{ok:true,installed:state});
+  }
+  return send(res,404,{error:"Endpoint no encontrado"});
+}
+const server=http.createServer(async(req,res)=>{
   try {
-    const body = await readFile(path);
-    res.writeHead(200, { "content-type": types[extname(path)] ?? "application/octet-stream", "x-content-type-options": "nosniff" });
-    res.end(body);
-  } catch {
-    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-    res.end("Not found");
-  }
+    const url=new URL(req.url,"http://localhost");
+    if(url.pathname.startsWith("/api/")) return await api(req,res,url);
+    const rel=url.pathname==="/"?"index.html":decodeURIComponent(url.pathname.slice(1));
+    const target=path.resolve(WEB,rel);
+    if(target!==WEB && !target.startsWith(WEB+path.sep)) { res.writeHead(403); return res.end("Forbidden"); }
+    try { const data=await fs.readFile(target); res.writeHead(200,{"content-type":MIME[path.extname(target)]||"application/octet-stream","x-content-type-options":"nosniff","cache-control":"no-cache"}); res.end(data); }
+    catch { res.writeHead(404); res.end("Not found"); }
+  } catch(e) { send(res,500,{error:"Error interno"}); console.error(e); }
 });
-const port = Number(process.env.PORT || 8080);
-server.listen(port, "0.0.0.0", () => console.log(`XBMB WebOS Lab listening on :${port}`));
+await ensureWorkspace();
+server.listen(PORT,"0.0.0.0",()=>console.log(`XBMB WebOS Lab listening on :${PORT}`));
