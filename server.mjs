@@ -155,7 +155,9 @@ async function api(req,res,url) {
     let output="";
     if (cmd==="help") output="Comandos disponibles: help, version, uname, pwd, ls, cat <archivo>, status, pkx list";
     else if (cmd==="version") output="XBMB WebOS 1.0.0";
-    else if (cmd==="uname") output=`${os.type()} ${os.release()} ${os.arch()}`;\n    else if (cmd==="whoami") output="xbmb";\n    else if (cmd==="date") output=new Date().toISOString();
+    else if (cmd==="uname") output=`${os.type()} ${os.release()} ${os.arch()}`;
+    else if (cmd==="whoami") output="xbmb";
+    else if (cmd==="date") output=new Date().toISOString();
     else if (cmd==="pwd") output="/workspace";
     else if (cmd==="ls") { const names=(await fs.readdir(WORKSPACE)).filter(n=>!n.startsWith(".")); output=names.sort().join("  ") || "(workspace vacío)"; }
     else if (cmd==="status") output=`Host: ${os.hostname()}\nPlatform: ${process.platform}/${process.arch}\nRAM libre: ${Math.round(os.freemem()/1024/1024)} MiB\nXBMB guest: ${qemuProcess ? "QEMU TCG activo" : "detenido"}`;
