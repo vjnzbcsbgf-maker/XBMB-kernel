@@ -105,8 +105,8 @@ async function api(req,res,url) {
     const collect=chunk=>{ output=(output+chunk.toString()).slice(-12000); };
     child.stdout.on("data",collect); child.stderr.on("data",collect);
     const result=await new Promise(resolve=>{
-      const timer=setTimeout(()=>{child.kill("SIGTERM");resolve({ok:false,output:output+"\\nBuild timeout"});},120000);
-      child.on("error",err=>{clearTimeout(timer);resolve({ok:false,output:output+"\\n"+err.message});});
+      const timer=setTimeout(()=>{child.kill("SIGTERM");resolve({ok:false,output:output+"\nBuild timeout"});},120000);
+      child.on("error",err=>{clearTimeout(timer);resolve({ok:false,output:output+"\n"+err.message});});
       child.on("close",code=>{clearTimeout(timer);resolve({ok:code===0,output,code});});
     });
     buildRunning=false; labLog=result.output;
@@ -121,11 +121,11 @@ async function api(req,res,url) {
     try { await fs.unlink(path.join(WORKSPACE,"guest","serial.log")); } catch {}
     const args=["-machine","virt,accel=tcg","-cpu","cortex-a57","-m","256M","-display","none","-monitor","none","-serial","file:"+path.join(WORKSPACE,"guest","serial.log"),"-no-reboot","-device","loader,file="+kernel+",cpu-num=0"];
     const child=spawn("qemu-system-aarch64",args,{cwd:WORKSPACE,stdio:["ignore","pipe","pipe"]});
-    qemuProcess=child; labLog="QEMU TCG starting\\n";
+    qemuProcess=child; labLog="QEMU TCG starting\n";
     child.stdout.on("data",chunk=>{labLog=(labLog+chunk.toString()).slice(-12000);});
     child.stderr.on("data",chunk=>{labLog=(labLog+chunk.toString()).slice(-12000);});
-    child.on("error",err=>{labLog+="\\nQEMU error: "+err.message;qemuProcess=null;});
-    child.on("close",code=>{labLog+="\\nQEMU exited: "+code;qemuProcess=null;});
+    child.on("error",err=>{labLog+="\nQEMU error: "+err.message;qemuProcess=null;});
+    child.on("close",code=>{labLog+="\nQEMU exited: "+code;qemuProcess=null;});
     await audit("lab.guest.start",{machine:"virt",accelerator:"tcg"});
     return send(res,200,{ok:true,message:"QEMU TCG iniciado"});
   }
@@ -135,7 +135,7 @@ async function api(req,res,url) {
   }
   if (url.pathname === "/api/lab/console" && req.method === "GET") {
     let serial=""; try { serial=await fs.readFile(path.join(WORKSPACE,"guest","serial.log"),"utf8"); } catch {}
-    return send(res,200,{output:(serial+"\\n"+labLog).slice(-16000),running:!!qemuProcess});
+    return send(res,200,{output:(serial+"\n"+labLog).slice(-16000),running:!!qemuProcess});
   }
   if (url.pathname === "/api/health" && req.method === "GET") {
     const total=os.totalmem(), free=os.freemem();
