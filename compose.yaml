@@ -7,6 +7,10 @@ services:
       - "127.0.0.1:8088:8080"
     environment:
       PORT: "8080"
+      XBMB_PASSWORD: ${XBMB_PASSWORD:?Set XBMB_PASSWORD in .env}
+      WORKSPACE: /workspace
+    volumes:
+      - xbmb_workspace:/workspace
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -14,3 +18,8 @@ services:
       - ALL
     tmpfs:
       - /tmp:size=16m,noexec,nosuid
+    mem_limit: 768m
+    pids_limit: 128
+
+volumes:
+  xbmb_workspace:
