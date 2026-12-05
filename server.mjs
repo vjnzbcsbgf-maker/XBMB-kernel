@@ -85,7 +85,8 @@ async function api(req,res,url) {
     await audit("login.success");
     const id=crypto.randomBytes(32).toString("hex");
     sessions.set(id,{created:now});
-    return send(res,200,{ok:true},{ "set-cookie":`xbmb_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` });
+    const secure=req.headers["x-forwarded-proto"]==="https" ? "; Secure" : "";
+    return send(res,200,{ok:true},{ "set-cookie":`xbmb_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secure}` });
   }
   if (url.pathname === "/api/session" && req.method === "GET") return send(res,200,{authenticated:!!token(req),configured:!!PASSWORD});
   if (url.pathname === "/api/logout" && req.method === "POST") {
@@ -158,7 +159,8 @@ async function api(req,res,url) {
     else if (cmd==="pwd") output="/workspace";
     else if (cmd==="ls") { const names=await fs.readdir(WORKSPACE); output=names.sort().join("  ") || "(workspace vacío)"; }
     else if (cmd==="status") output=`Host: ${os.hostname()}\nPlatform: ${process.platform}/${process.arch}\nRAM libre: ${Math.round(os.freemem()/1024/1024)} MiB\nXBMB guest: ${qemuProcess ? "QEMU TCG activo" : "detenido"}`;
-    else if (cmd==="pkx list") { const installed=await packageState(); output=installed.length ? installed.map(p=>p.name+" "+p.version+" ["+p.type+"]").join("\n") : "No hay paquetes registrados."; }\n    else if (cmd.startsWith("pkx search ")) { const q=cmd.slice(11).toLowerCase(); output=packages.filter(p=>(p.name+" "+p.description).toLowerCase().includes(q)).map(p=>p.name+" "+p.version+" — "+p.description).join("\n") || "Sin resultados."; }
+    else if (cmd==="pkx list") { const installed=await packageState(); output=installed.length ? installed.map(p=>p.name+" "+p.version+" ["+p.type+"]").join("\n") : "No hay paquetes registrados."; }
+    else if (cmd.startsWith("pkx search ")) { const q=cmd.slice(11).toLowerCase(); output=packages.filter(p=>(p.name+" "+p.description).toLowerCase().includes(q)).map(p=>p.name+" "+p.version+" — "+p.description).join("\n") || "Sin resultados."; }
     else if (cmd.startsWith("cat ")) {
       try { const {full}=safePath(cmd.slice(4).trim()); await assertNoSymlinks(full); const stat=await fs.stat(full); if (!stat.isFile() || stat.size>32768) throw new Error("Sólo archivos de hasta 32 KiB"); output=await fs.readFile(full,"utf8"); }
       catch(e) { output="cat: "+e.message; }
@@ -181,7 +183,16 @@ async function api(req,res,url) {
     try { const {full,clean}=safePath(url.searchParams.get("path") || ""); await assertNoSymlinks(full); const st=await fs.stat(full); if(!st.isFile()||st.size>65536) throw new Error("Archivo no válido o supera 64 KiB"); return send(res,200,{path:clean,content:await fs.readFile(full,"utf8")}); }
     catch(e) { return send(res,400,{error:e.message}); }
   }
-  if (url.pathname === "/api/files/mkdir" && req.method === "POST") {\n    let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }\n    try { const {full,clean}=safePath(data.path); await assertNoSymlinks(full); await fs.mkdir(full,{recursive:false}); await audit("file.mkdir",{path:clean}); return send(res,200,{ok:true,path:clean}); } catch(e) { return send(res,400,{error:e.message}); }\n  }\n  if (url.pathname === "/api/files/delete" && req.method === "POST") {\n    let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }\n    try { const {full,clean}=safePath(data.path); await assertNoSymlinks(full); await fs.rm(full,{recursive:false,force:false}); await audit("file.delete",{path:clean}); return send(res,200,{ok:true,path:clean}); } catch(e) { return send(res,400,{error:e.message}); }\n  }\n  if (url.pathname === "/api/files/write" && req.method === "POST") {
+  if (url.pathname === "/api/files/mkdir" && req.method === "POST") {
+    let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }
+    try { const {full,clean}=safePath(data.path); await assertNoSymlinks(full); await fs.mkdir(full,{recursive:false}); await audit("file.mkdir",{path:clean}); return send(res,200,{ok:true,path:clean}); } catch(e) { return send(res,400,{error:e.message}); }
+  }
+  if (url.pathname === "/api/files/delete" && req.method === "POST") {
+    let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }
+    try { const {full,clean}=safePath(data.path); await assertNoSymlinks(full); await fs.rm(full,{recursive:false,force:false}); await audit("file.delete",{path:clean}); return send(res,200,{ok:true,path:clean}); }
+    catch(e) { return send(res,400,{error:e.message}); }
+  }
+  if (url.pathname === "/api/files/write" && req.method === "POST") {
     let data; try { data=await body(req,70000); } catch { return send(res,400,{error:"Entrada inválida"}); }
     try { const {full,clean}=safePath(data.path); if(typeof data.content!=="string"||Buffer.byteLength(data.content)>65536) throw new Error("Contenido inválido (máximo 64 KiB)"); await fs.mkdir(path.dirname(full),{recursive:true}); await assertNoSymlinks(full); await fs.writeFile(full,data.content,{mode:0o600,flag:"w"}); await audit("file.write",{path:clean}); return send(res,200,{ok:true,path:clean}); }
     catch(e) { return send(res,400,{error:e.message}); }
