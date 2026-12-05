@@ -29,7 +29,7 @@ function cookie(req, name) {
   for (const part of raw.split(";")) { const [k,...v] = part.trim().split("="); if (k === name) return decodeURIComponent(v.join("=")); }
   return "";
 }
-function token(req) { const t = cookie(req, "xbmb_session"); return sessions.get(t); }
+function token(req) { const t = cookie(req, "xbmb_session"), session=sessions.get(t); if (!session) return null; if (Date.now()-session.created > 43200000) { sessions.delete(t); return null; } return session; }
 function equalSecret(a,b) {
   const x=Buffer.from(String(a)), y=Buffer.from(String(b));
   return x.length===y.length && crypto.timingSafeEqual(x,y);
@@ -46,6 +46,7 @@ function safePath(input="") {
   if (full !== WORKSPACE && !full.startsWith(WORKSPACE + path.sep)) throw new Error("Ruta fuera del workspace");
   return { clean, full };
 }
+async function audit(action, detail={}) { const entry={time:new Date().toISOString(),action,...detail}; await fs.appendFile(path.join(WORKSPACE,".xbmb-audit.jsonl"),JSON.stringify(entry)+"\n",{mode:0o600}); }
 async function ensureWorkspace() {
   await fs.mkdir(WORKSPACE, { recursive:true });
   await fs.mkdir(path.join(WORKSPACE, "packages"), { recursive:true });
@@ -66,20 +67,22 @@ async function api(req,res,url) {
     let data; try { data=await body(req); } catch { return send(res,400,{error:"JSON inválido"}); }
     if (!PASSWORD) return send(res,503,{error:"XBMB_PASSWORD no está configurada en el servidor."});
     if (!equalSecret(data.password || "", PASSWORD)) {
-      attempt.count++; if (attempt.count >= 5) { attempt.count=0; attempt.until=now+300000; }
+      attempt.count++; await audit("login.failure"); if (attempt.count >= 5) { attempt.count=0; attempt.until=now+300000; }
       loginAttempts.set(ip,attempt); return send(res,401,{error:"Contraseña incorrecta"});
     }
     loginAttempts.delete(ip);
+    await audit("login.success");
     const id=crypto.randomBytes(32).toString("hex");
     sessions.set(id,{created:now});
     return send(res,200,{ok:true},{ "set-cookie":`xbmb_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200` });
   }
   if (url.pathname === "/api/session" && req.method === "GET") return send(res,200,{authenticated:!!token(req),configured:!!PASSWORD});
   if (url.pathname === "/api/logout" && req.method === "POST") {
-    const id=cookie(req,"xbmb_session"); sessions.delete(id);
+    const id=cookie(req,"xbmb_session"); sessions.delete(id); await audit("logout");
     return send(res,200,{ok:true},{ "set-cookie":"xbmb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" });
   }
   if (!token(req)) return send(res,401,{error:"Autenticación requerida"});
+  if (url.pathname === "/api/audit" && req.method === "GET") { try { const raw=await fs.readFile(path.join(WORKSPACE,".xbmb-audit.jsonl"),"utf8"); return send(res,200,{events:raw.trim().split("\n").filter(Boolean).slice(-100).reverse().map(line=>JSON.parse(line))}); } catch { return send(res,200,{events:[]}); } }
   if (url.pathname === "/api/health" && req.method === "GET") {
     const total=os.totalmem(), free=os.freemem();
     return send(res,200,{name:"XBMB WebOS Lab",version:"0.2.0-prealpha",status:"online",platform:process.platform,arch:process.arch,hostname:os.hostname(),uptime:Math.floor(os.uptime()),load:os.loadavg(),memory:{total,free,used:total-free},cpu:os.cpus()[0]?.model || "unknown",kernel:"host-kernel (XBMB guest not booted)",workspace:WORKSPACE});
@@ -100,6 +103,7 @@ async function api(req,res,url) {
       try { const {full}=safePath(cmd.slice(4).trim()); const stat=await fs.stat(full); if (!stat.isFile() || stat.size>32768) throw new Error("Sólo archivos de hasta 32 KiB"); output=await fs.readFile(full,"utf8"); }
       catch(e) { output="cat: "+e.message; }
     } else output="Comando no permitido. Escribe help. No se ejecutan comandos arbitrarios ni shell del host.";
+    await audit("terminal.command",{command:cmd.split(/\s+/)[0]});
     return send(res,200,{ok:true,output});
   }
   if (url.pathname === "/api/files" && req.method === "GET") {
@@ -119,7 +123,7 @@ async function api(req,res,url) {
   }
   if (url.pathname === "/api/files/write" && req.method === "POST") {
     let data; try { data=await body(req,70000); } catch { return send(res,400,{error:"Entrada inválida"}); }
-    try { const {full,clean}=safePath(data.path); if(typeof data.content!=="string"||Buffer.byteLength(data.content)>65536) throw new Error("Contenido inválido (máximo 64 KiB)"); await fs.mkdir(path.dirname(full),{recursive:true}); await fs.writeFile(full,data.content,{mode:0o600}); return send(res,200,{ok:true,path:clean}); }
+    try { const {full,clean}=safePath(data.path); if(typeof data.content!=="string"||Buffer.byteLength(data.content)>65536) throw new Error("Contenido inválido (máximo 64 KiB)"); await fs.mkdir(path.dirname(full),{recursive:true}); await fs.writeFile(full,data.content,{mode:0o600}); await audit("file.write",{path:clean}); return send(res,200,{ok:true,path:clean}); }
     catch(e) { return send(res,400,{error:e.message}); }
   }
   if (url.pathname === "/api/pkx" && req.method === "GET") {
@@ -130,12 +134,12 @@ async function api(req,res,url) {
     let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }
     const pkg=packages.find(p=>p.name===data.name); if(!pkg) return send(res,404,{error:"Paquete no encontrado"});
     const state=await packageState(); if(!state.some(p=>p.name===pkg.name)) state.push({name:pkg.name,version:pkg.version,installedAt:new Date().toISOString(),type:"manifest-only"});
-    await savePackageState(state);
+    await savePackageState(state); await audit("pkx.register",{name:pkg.name});
     return send(res,200,{ok:true,message:"Manifiesto registrado. Este prototipo no instala binarios ejecutables.",installed:state});
   }
   if (url.pathname === "/api/pkx/remove" && req.method === "POST") {
     let data; try { data=await body(req); } catch { return send(res,400,{error:"Entrada inválida"}); }
-    const state=(await packageState()).filter(p=>p.name!==data.name); await savePackageState(state); return send(res,200,{ok:true,installed:state});
+    const state=(await packageState()).filter(p=>p.name!==data.name); await savePackageState(state); await audit("pkx.remove",{name:String(data.name||"")}); return send(res,200,{ok:true,installed:state});
   }
   return send(res,404,{error:"Endpoint no encontrado"});
 }
