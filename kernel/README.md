@@ -30,7 +30,7 @@ make CROSS_COMPILE=aarch64-linux-gnu- OUT=build
 
 ```sh
 qemu-system-aarch64 \
-  -machine virt,accel=tcg -cpu cortex-a57 -m 256M \
+  -machine virt,accel=tcg -nodefaults -cpu cortex-a57 -m 256M \
   -display none -monitor none -serial stdio \
   -no-reboot -device loader,file=build/xbmb.elf,cpu-num=0
 ```
