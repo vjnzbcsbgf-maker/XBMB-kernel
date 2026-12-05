@@ -3,6 +3,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -12,6 +13,9 @@ const PASSWORD = process.env.XBMB_PASSWORD || "";
 const PORT = Number(process.env.PORT || 8080);
 const sessions = new Map();
 const loginAttempts = new Map();
+let qemuProcess = null;
+let buildRunning = false;
+let labLog = "";
 const MIME = { ".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".json":"application/json; charset=utf-8", ".svg":"image/svg+xml" };
 const packages = [
   { name:"xbmb-base", version:"0.1.0", description:"Metadatos y estructura base del userland XBMB.", status:"prototype" },
@@ -50,6 +54,7 @@ async function audit(action, detail={}) { const entry={time:new Date().toISOStri
 async function ensureWorkspace() {
   await fs.mkdir(WORKSPACE, { recursive:true });
   await fs.mkdir(path.join(WORKSPACE, "packages"), { recursive:true });
+  await fs.mkdir(path.join(WORKSPACE, "guest"), { recursive:true });
   const state = path.join(WORKSPACE, ".xbmb-packages.json");
   try { await fs.access(state); } catch { await fs.writeFile(state, "[]\n", { mode:0o600 }); }
 }
@@ -83,6 +88,54 @@ async function api(req,res,url) {
   }
   if (!token(req)) return send(res,401,{error:"Autenticación requerida"});
   if (url.pathname === "/api/audit" && req.method === "GET") { try { const raw=await fs.readFile(path.join(WORKSPACE,".xbmb-audit.jsonl"),"utf8"); return send(res,200,{events:raw.trim().split("\n").filter(Boolean).slice(-100).reverse().map(line=>JSON.parse(line))}); } catch { return send(res,200,{events:[]}); } }
+
+  if (url.pathname === "/api/lab/status" && req.method === "GET") {
+    let built=false; try { await fs.access(path.join(WORKSPACE,"guest","xbmb.elf")); built=true; } catch {}
+    return send(res,200,{buildRunning,qemuRunning:!!qemuProcess,built,architecture:"aarch64",accelerator:"TCG",guestMemory:"256 MiB"});
+  }
+  if (url.pathname === "/api/lab/build" && req.method === "POST") {
+    if (buildRunning) return send(res,409,{error:"Ya hay una compilación en curso"});
+    if (qemuProcess) return send(res,409,{error:"Detén el guest antes de recompilar"});
+    buildRunning=true;
+    const out=path.join(WORKSPACE,"guest");
+    await fs.mkdir(out,{recursive:true});
+    const child=spawn("make",["-C",path.join(ROOT,"kernel"),"OUT="+out],{cwd:ROOT,env:{...process.env,CROSS_COMPILE:"aarch64-linux-gnu-"},stdio:["ignore","pipe","pipe"]});
+    let output="";
+    const collect=chunk=>{ output=(output+chunk.toString()).slice(-12000); };
+    child.stdout.on("data",collect); child.stderr.on("data",collect);
+    const result=await new Promise(resolve=>{
+      const timer=setTimeout(()=>{child.kill("SIGTERM");resolve({ok:false,output:output+"\\nBuild timeout"});},120000);
+      child.on("error",err=>{clearTimeout(timer);resolve({ok:false,output:output+"\\n"+err.message});});
+      child.on("close",code=>{clearTimeout(timer);resolve({ok:code===0,output,code});});
+    });
+    buildRunning=false; labLog=result.output;
+    if (!result.ok) return send(res,500,{error:"Falló la compilación del kernel",output:result.output});
+    await audit("lab.kernel.build",{result:"success"});
+    return send(res,200,{ok:true,output:result.output});
+  }
+  if (url.pathname === "/api/lab/start" && req.method === "POST") {
+    if (qemuProcess) return send(res,409,{error:"El guest ya está ejecutándose"});
+    const kernel=path.join(WORKSPACE,"guest","xbmb.elf");
+    try { await fs.access(kernel); } catch { return send(res,400,{error:"Primero compila el kernel ARM64"}); }
+    try { await fs.unlink(path.join(WORKSPACE,"guest","serial.log")); } catch {}
+    const args=["-machine","virt,accel=tcg","-cpu","cortex-a57","-m","256M","-display","none","-monitor","none","-serial","file:"+path.join(WORKSPACE,"guest","serial.log"),"-no-reboot","-device","loader,file="+kernel+",cpu-num=0"];
+    const child=spawn("qemu-system-aarch64",args,{cwd:WORKSPACE,stdio:["ignore","pipe","pipe"]});
+    qemuProcess=child; labLog="QEMU TCG starting\\n";
+    child.stdout.on("data",chunk=>{labLog=(labLog+chunk.toString()).slice(-12000);});
+    child.stderr.on("data",chunk=>{labLog=(labLog+chunk.toString()).slice(-12000);});
+    child.on("error",err=>{labLog+="\\nQEMU error: "+err.message;qemuProcess=null;});
+    child.on("close",code=>{labLog+="\\nQEMU exited: "+code;qemuProcess=null;});
+    await audit("lab.guest.start",{machine:"virt",accelerator:"tcg"});
+    return send(res,200,{ok:true,message:"QEMU TCG iniciado"});
+  }
+  if (url.pathname === "/api/lab/stop" && req.method === "POST") {
+    if (qemuProcess) { qemuProcess.kill("SIGTERM"); qemuProcess=null; await audit("lab.guest.stop"); }
+    return send(res,200,{ok:true,message:"Señal de parada enviada"});
+  }
+  if (url.pathname === "/api/lab/console" && req.method === "GET") {
+    let serial=""; try { serial=await fs.readFile(path.join(WORKSPACE,"guest","serial.log"),"utf8"); } catch {}
+    return send(res,200,{output:(serial+"\\n"+labLog).slice(-16000),running:!!qemuProcess});
+  }
   if (url.pathname === "/api/health" && req.method === "GET") {
     const total=os.totalmem(), free=os.freemem();
     return send(res,200,{name:"XBMB WebOS Lab",version:"0.2.0-prealpha",status:"online",platform:process.platform,arch:process.arch,hostname:os.hostname(),uptime:Math.floor(os.uptime()),load:os.loadavg(),memory:{total,free,used:total-free},cpu:os.cpus()[0]?.model || "unknown",kernel:"host-kernel (XBMB guest not booted)",workspace:WORKSPACE});
