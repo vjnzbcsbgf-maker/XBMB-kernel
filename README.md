@@ -15,7 +15,7 @@ This 1.0 release is a usable **WebOS control environment and kernel lab**, not a
 - Audit log viewer for login, file, terminal, PKX and lab events.
 - ARM64 freestanding kernel boot experiment and QEMU TCG build/start/stop/serial controls.
 - Docker hardening: non-root process, read-only container root, dropped capabilities, no-new-privileges, PID/memory limits and loopback-only port binding.
-- GitHub Actions checks JavaScript syntax, builds the ARM64 kernel and runs a QEMU boot smoke test.
+- End-to-end API smoke test covers authentication, health, workspace read/write/delete, shell, PKX, audit and logout.\n- GitHub Actions checks JavaScript syntax, runs the API smoke test, builds the ARM64 kernel and runs a QEMU boot smoke test.
 
 ## What the kernel does today
 
