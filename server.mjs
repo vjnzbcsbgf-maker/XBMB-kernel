@@ -130,7 +130,7 @@ async function api(req,res,url) {
     return send(res,200,{ok:true,message:"QEMU TCG iniciado"});
   }
   if (url.pathname === "/api/lab/stop" && req.method === "POST") {
-    if (qemuProcess) { qemuProcess.kill("SIGTERM"); qemuProcess=null; await audit("lab.guest.stop"); }
+    if (qemuProcess) { qemuProcess.kill("SIGTERM"); await audit("lab.guest.stop"); }
     return send(res,200,{ok:true,message:"Señal de parada enviada"});
   }
   if (url.pathname === "/api/lab/console" && req.method === "GET") {
