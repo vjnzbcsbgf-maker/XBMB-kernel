@@ -90,6 +90,7 @@ async function api(req,res,url) {
   }
   if (url.pathname === "/api/session" && req.method === "GET") return send(res,200,{authenticated:!!token(req),configured:!!PASSWORD});
   if (url.pathname === "/api/logout" && req.method === "POST") {
+    if (!token(req)) return send(res,401,{error:"Autenticación requerida"});
     const id=cookie(req,"xbmb_session"); sessions.delete(id); await audit("logout");
     return send(res,200,{ok:true},{ "set-cookie":"xbmb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" });
   }
@@ -223,7 +224,7 @@ const server=http.createServer(async(req,res)=>{
     const rel=url.pathname==="/"?"index.html":decodeURIComponent(url.pathname.slice(1));
     const target=path.resolve(WEB,rel);
     if(target!==WEB && !target.startsWith(WEB+path.sep)) { res.writeHead(403); return res.end("Forbidden"); }
-    try { const data=await fs.readFile(target); res.writeHead(200,{"content-type":MIME[path.extname(target)]||"application/octet-stream","x-content-type-options":"nosniff","x-frame-options":"DENY","referrer-policy":"no-referrer","cache-control":"no-cache"}); res.end(data); }
+    try { const data=await fs.readFile(target); res.writeHead(200,{"content-type":MIME[path.extname(target)]||"application/octet-stream","x-content-type-options":"nosniff","x-frame-options":"DENY","referrer-policy":"no-referrer","content-security-policy":"default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'","cache-control":"no-cache"}); res.end(data); }
     catch { res.writeHead(404); res.end("Not found"); }
   } catch(e) { send(res,500,{error:"Error interno"}); console.error(e); }
 });
