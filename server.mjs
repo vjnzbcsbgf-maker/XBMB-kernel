@@ -146,7 +146,7 @@ async function api(req,res,url) {
   }
   if (url.pathname === "/api/health" && req.method === "GET") {
     const total=os.totalmem(), free=os.freemem();
-    return send(res,200,{name:"XBMB WebOS Lab",version:VERSION,status:"online",platform:process.platform,arch:process.arch,hostname:os.hostname(),uptime:Math.floor(os.uptime()),load:os.loadavg(),memory:{total,free,used:total-free},cpu:os.cpus()[0]?.model || "unknown",kernel:qemuProcess ? "XBMB ARM64 early-boot guest (QEMU TCG)" : "Linux host kernel (XBMB guest stopped)",workspace:WORKSPACE});
+    return send(res,200,{name:"XBMB WebOS",version:VERSION,status:"online",platform:process.platform,arch:process.arch,hostname:os.hostname(),uptime:Math.floor(os.uptime()),load:os.loadavg(),memory:{total,free,used:total-free},cpu:os.cpus()[0]?.model || "unknown",kernel:qemuProcess ? "XBMB ARM64 early-boot guest (QEMU TCG)" : "Linux host kernel (XBMB guest stopped)",workspace:WORKSPACE});
   }
   if (url.pathname === "/api/terminal" && req.method === "POST") {
     let data; try { data=await body(req,4096); } catch { return send(res,400,{error:"Entrada inválida"}); }
@@ -228,4 +228,4 @@ const server=http.createServer(async(req,res)=>{
   } catch(e) { send(res,500,{error:"Error interno"}); console.error(e); }
 });
 await ensureWorkspace();
-server.listen(PORT,"0.0.0.0",()=>console.log(`XBMB WebOS Lab listening on :${PORT}`));
+server.listen(PORT,"0.0.0.0",()=>console.log(`XBMB WebOS 1.0.0 listening on :${PORT}`));
