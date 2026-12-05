@@ -33,8 +33,9 @@ jobs:
           set +e
           timeout 8s qemu-system-aarch64 \
             -machine virt,accel=tcg -cpu cortex-a57 -m 256M \
-            -display none -monitor none -serial file:build/serial.log \
-            -no-reboot -device loader,file=build/xbmb.elf,cpu-num=0
+            -display none -monitor none -serial stdio \
+            -no-reboot -device loader,file=build/xbmb.elf,cpu-num=0 \
+            > build/serial.log 2>&1
           status=$?
           set -e
           if [ "$status" -ne 124 ] && [ "$status" -ne 0 ]; then
