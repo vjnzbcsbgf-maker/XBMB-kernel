@@ -1,15 +1,17 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#10131b"><title>XBMB WebOS</title><link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<div id="login" class="login hidden"><form id="login-form"><div class="logo">◈ XBMB</div><h1>Iniciar sesión</h1><p>Acceso privado al laboratorio XBMB.</p><input id="password" type="password" placeholder="Contraseña del servidor" autocomplete="current-password" required><button class="primary" type="submit">Entrar</button><div id="login-error" class="error"></div></form></div>
 <div class="desktop">
-  <header class="menubar"><div class="brand">◈ <b>XBMB</b></div><nav><button data-open="about">Sistema</button><button data-open="terminal">Terminal</button><button data-open="files">Archivos</button><button data-open="pkx">PKX</button></nav><div class="sys"><span id="health">Conectando…</span><span id="clock"></span></div></header>
-  <main class="stage"><section class="welcome"><div class="eyebrow">XBMB WEB OPERATING SYSTEM · PRE-ALPHA</div><h1>Bienvenido a <span>XBMB.</span></h1><p>Un entorno de escritorio completo en el navegador. El UNO Q actúa como host ARM64 y laboratorio de desarrollo.</p><div class="quick"><button class="primary" data-open="terminal">Abrir Terminal</button><button data-open="about">Estado del sistema</button></div></section>
-  <section class="widgets"><article><small>PLATAFORMA HOST</small><strong id="platform">—</strong><span>Arquitectura detectada</span></article><article><small>MEMORIA LIBRE</small><strong id="memory">—</strong><span>Memoria del host</span></article><article><small>ESTADO</small><strong class="ok">ONLINE</strong><span>API local disponible</span></article></section></main>
-  <div id="windows"></div>
-  <footer class="dock"><button data-open="about"><i>◈</i><span>Sistema</span></button><button data-open="terminal"><i>⌘</i><span>Terminal</span></button><button data-open="files"><i>▤</i><span>Archivos</span></button><button data-open="pkx"><i>⬡</i><span>PKX</span></button></footer>
+<header class="menubar"><div class="brand">◈ <b>XBMB</b></div><nav><button data-open="about">Sistema</button><button data-open="terminal">Terminal</button><button data-open="files">Archivos</button><button data-open="pkx">PKX</button><button data-open="lab">Lab</button></nav><div class="sys"><span id="health">Comprobando…</span><span id="clock"></span><button id="logout" title="Cerrar sesión">Salir</button></div></header>
+<main class="stage"><section class="welcome"><div class="eyebrow">XBMB WEB OPERATING SYSTEM · 0.2.0 PRE-ALPHA</div><h1>Tu sistema.<br><span>En el navegador.</span></h1><p>Escritorio remoto browser-native para administrar el laboratorio XBMB desde Safari, Firefox o cualquier navegador moderno. El host proporciona ARM64; el kernel invitado aún está en desarrollo.</p><div class="quick"><button class="primary" data-open="terminal">Abrir Terminal</button><button data-open="files">Explorar workspace</button></div></section>
+<section class="widgets"><article><small>HOST / ARQUITECTURA</small><strong id="platform">—</strong><span id="hostname">Esperando API</span></article><article><small>MEMORIA LIBRE</small><strong id="memory">—</strong><span id="cpu">CPU no detectada</span></article><article><small>XBMB GUEST KERNEL</small><strong class="warn">NO BOOTED</strong><span>Requiere kernel + rootfs + QEMU</span></article></section>
+<section class="statusline"><span class="dot"></span><span id="status-text">Conectando con XBMB Control API…</span></section></main>
+<div id="windows"></div>
+<footer class="dock"><button data-open="about"><i>◈</i><span>Sistema</span></button><button data-open="terminal"><i>⌘</i><span>Terminal</span></button><button data-open="files"><i>▤</i><span>Archivos</span></button><button data-open="pkx"><i>⬡</i><span>PKX</span></button><button data-open="lab"><i>▦</i><span>Lab</span></button></footer>
 </div><script src="/app.js"></script>
 </body></html>
