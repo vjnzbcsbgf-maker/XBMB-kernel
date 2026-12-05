@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 const root=process.cwd();
@@ -41,8 +41,15 @@ try {
   assert.equal(write.status,200);
   const read=await request("/api/files/read?path=smoke.txt",{headers:authHeaders});
   assert.equal((await read.json()).content,"XBMB API OK");
+  const traversal=await request("/api/files/read?path=..%2Fetc%2Fpasswd",{headers:authHeaders});
+  assert.equal(traversal.status,400,"workspace traversal must be rejected");
+  await symlink("/etc/passwd",path.join(workspace,"escape-link"));
+  const linkRead=await request("/api/files/read?path=escape-link",{headers:authHeaders});
+  assert.equal(linkRead.status,400,"workspace symlinks must be rejected");
   const terminal=await request("/api/terminal",{method:"POST",headers:authHeaders,body:JSON.stringify({command:"version"})});
   assert.match((await terminal.json()).output,/1.0.0/);
+  const denied=await request("/api/terminal",{method:"POST",headers:authHeaders,body:JSON.stringify({command:"id"})});
+  assert.match((await denied.json()).output,/Comando no permitido/);
   const pkx=await request("/api/pkx",{headers:authHeaders});
   assert.equal(pkx.status,200);
   const register=await request("/api/pkx/install",{method:"POST",headers:authHeaders,body:JSON.stringify({name:"xbmb-base"})});
