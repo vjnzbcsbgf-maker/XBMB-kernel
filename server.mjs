@@ -19,10 +19,10 @@ let buildRunning = false;
 let labLog = "";
 const MIME = { ".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".json":"application/json; charset=utf-8", ".svg":"image/svg+xml" };
 const packages = [
-  { name:"xbmb-base", version:"0.1.0", description:"Metadatos y estructura base del userland XBMB.", status:"prototype" },
-  { name:"xbmb-shell", version:"0.1.0", description:"Especificación inicial de la shell XBMB.", status:"prototype" },
-  { name:"xbmb-coreutils", version:"0.1.0", description:"Utilidades de espacio de usuario (paquete de prueba).", status:"prototype" },
-  { name:"pkx", version:"0.1.0", description:"Cliente y formato de manifiestos PKX.", status:"prototype" }
+  { name:"xbmb-base", version:"1.0.0", description:"Metadatos y estructura base del entorno XBMB.", status:"catalog" },
+  { name:"xbmb-shell", version:"0.1.0", description:"Contrato de comandos y diseño de la shell XBMB.", status:"catalog" },
+  { name:"xbmb-coreutils", version:"0.1.0", description:"Manifiesto de utilidades previstas para el userland.", status:"catalog" },
+  { name:"pkx", version:"1.0.0", description:"Registro local de manifiestos PKX.", status:"catalog" }
 ];
 
 function send(res, code, data, headers={}) {
@@ -155,9 +155,9 @@ async function api(req,res,url) {
     let output="";
     if (cmd==="help") output="Comandos disponibles: help, version, uname, pwd, ls, cat <archivo>, status, pkx list";
     else if (cmd==="version") output="XBMB WebOS 1.0.0";
-    else if (cmd==="uname") output=`${os.type()} ${os.release()} ${os.arch()}`;
+    else if (cmd==="uname") output=`${os.type()} ${os.release()} ${os.arch()}`;\n    else if (cmd==="whoami") output="xbmb";\n    else if (cmd==="date") output=new Date().toISOString();
     else if (cmd==="pwd") output="/workspace";
-    else if (cmd==="ls") { const names=await fs.readdir(WORKSPACE); output=names.sort().join("  ") || "(workspace vacío)"; }
+    else if (cmd==="ls") { const names=(await fs.readdir(WORKSPACE)).filter(n=>!n.startsWith(".")); output=names.sort().join("  ") || "(workspace vacío)"; }
     else if (cmd==="status") output=`Host: ${os.hostname()}\nPlatform: ${process.platform}/${process.arch}\nRAM libre: ${Math.round(os.freemem()/1024/1024)} MiB\nXBMB guest: ${qemuProcess ? "QEMU TCG activo" : "detenido"}`;
     else if (cmd==="pkx list") { const installed=await packageState(); output=installed.length ? installed.map(p=>p.name+" "+p.version+" ["+p.type+"]").join("\n") : "No hay paquetes registrados."; }
     else if (cmd.startsWith("pkx search ")) { const q=cmd.slice(11).toLowerCase(); output=packages.filter(p=>(p.name+" "+p.description).toLowerCase().includes(q)).map(p=>p.name+" "+p.version+" — "+p.description).join("\n") || "Sin resultados."; }
