@@ -139,7 +139,7 @@ async function api(req,res,url) {
   }
   if (url.pathname === "/api/health" && req.method === "GET") {
     const total=os.totalmem(), free=os.freemem();
-    return send(res,200,{name:"XBMB WebOS Lab",version:"0.2.0-prealpha",status:"online",platform:process.platform,arch:process.arch,hostname:os.hostname(),uptime:Math.floor(os.uptime()),load:os.loadavg(),memory:{total,free,used:total-free},cpu:os.cpus()[0]?.model || "unknown",kernel:"host-kernel (XBMB guest not booted)",workspace:WORKSPACE});
+    return send(res,200,{name:"XBMB WebOS Lab",version:"0.2.0-prealpha",status:"online",platform:process.platform,arch:process.arch,hostname:os.hostname(),uptime:Math.floor(os.uptime()),load:os.loadavg(),memory:{total,free,used:total-free},cpu:os.cpus()[0]?.model || "unknown",kernel:qemuProcess ? "XBMB ARM64 early-boot guest (QEMU TCG)" : "host-kernel (XBMB guest not booted)",workspace:WORKSPACE});
   }
   if (url.pathname === "/api/terminal" && req.method === "POST") {
     let data; try { data=await body(req,4096); } catch { return send(res,400,{error:"Entrada inválida"}); }
