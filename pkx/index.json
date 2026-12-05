@@ -1,0 +1,11 @@
+{
+  "schema": "pkx-index-v1",
+  "repository": "local-prototype",
+  "packages": [
+    {"name":"xbmb-base","version":"0.1.0","manifest":"xbmb-base/0.1.0.json"},
+    {"name":"xbmb-shell","version":"0.1.0","manifest":"xbmb-shell/0.1.0.json"},
+    {"name":"xbmb-coreutils","version":"0.1.0","manifest":"xbmb-coreutils/0.1.0.json"},
+    {"name":"pkx","version":"0.1.0","manifest":"pkx/0.1.0.json"}
+  ],
+  "note": "Prototype metadata index; packages are not executable binaries."
+}
