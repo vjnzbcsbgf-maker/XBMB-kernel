@@ -38,6 +38,7 @@ jobs:
             > build/serial.log 2>&1
           status=$?
           set -e
+          cat build/serial.log
           if [ "$status" -ne 124 ] && [ "$status" -ne 0 ]; then
             echo "QEMU exited unexpectedly: $status"
             exit "$status"
