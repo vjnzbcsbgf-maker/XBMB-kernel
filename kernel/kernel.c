@@ -1,14 +1,38 @@
+#include <stddef.h>
 #include <stdint.h>
 
 #define PL011_BASE 0x09000000UL
 #define UART_DR (*(volatile uint32_t *)(PL011_BASE + 0x00))
 #define UART_FR (*(volatile uint32_t *)(PL011_BASE + 0x18))
 #define UART_FR_TXFF (1U << 5)
+#define PORT_LIMIT 16U
+#define PORT_QUEUE_DEPTH 8U
+#define MESSAGE_BYTES 48U
+
+extern uint8_t boot_stack_top[];
+extern uint8_t __heap_start[];
+extern uint8_t __heap_limit[];
 
 __attribute__((section(".bss.stack"), aligned(16), used))
 static uint8_t boot_stack[65536];
 
-extern uint8_t boot_stack_top[];
+static uintptr_t heap_cursor;
+
+typedef struct {
+    uint32_t id;
+    uint32_t length;
+    uint8_t data[MESSAGE_BYTES];
+} xbmb_message_t;
+
+typedef struct {
+    uint8_t active;
+    uint8_t head;
+    uint8_t tail;
+    uint8_t count;
+    xbmb_message_t queue[PORT_QUEUE_DEPTH];
+} mach_port_t;
+
+static mach_port_t ports[PORT_LIMIT];
 
 static void uart_putc(char c) {
     while (UART_FR & UART_FR_TXFF) { }
@@ -22,20 +46,130 @@ static void uart_write(const char *s) {
     }
 }
 
+static void uart_hex(uint64_t value) {
+    static const char digits[] = "0123456789abcdef";
+    uart_write("0x");
+    for (int shift = 60; shift >= 0; shift -= 4) {
+        uart_putc(digits[(value >> shift) & 0xf]);
+    }
+}
+
+static void uart_u32(uint32_t value) {
+    char digits[10];
+    unsigned count = 0;
+    if (value == 0) { uart_putc('0'); return; }
+    while (value && count < sizeof(digits)) {
+        digits[count++] = (char)('0' + value % 10U);
+        value /= 10U;
+    }
+    while (count) uart_putc(digits[--count]);
+}
+
+static void panic(const char *reason) {
+    uart_write("\n[XBMB PANIC] ");
+    uart_write(reason);
+    uart_write("\n");
+    for (;;) __asm__ volatile("wfe");
+}
+
+void exception_panic(uint64_t esr, uint64_t elr, uint64_t far) {
+    uart_write("\n[XBMB EXCEPTION] ESR=");
+    uart_hex(esr);
+    uart_write(" ELR=");
+    uart_hex(elr);
+    uart_write(" FAR=");
+    uart_hex(far);
+    uart_write("\nCPU halted for diagnosis.\n");
+    for (;;) __asm__ volatile("wfe");
+}
+
+static void *kmalloc(size_t size, size_t alignment) {
+    if (alignment == 0 || (alignment & (alignment - 1U)) != 0) return NULL;
+    uintptr_t cursor = (uintptr_t)heap_cursor;
+    cursor = (cursor + alignment - 1U) & ~(uintptr_t)(alignment - 1U);
+    if (size > (size_t)((uintptr_t)__heap_limit - cursor)) return NULL;
+    heap_cursor = cursor + size;
+    return (void *)cursor;
+}
+
+static int mach_port_create(void) {
+    for (uint32_t i = 0; i < PORT_LIMIT; ++i) {
+        if (!ports[i].active) {
+            ports[i].active = 1;
+            ports[i].head = 0;
+            ports[i].tail = 0;
+            ports[i].count = 0;
+            return (int)i + 1;
+        }
+    }
+    return -1;
+}
+
+static int mach_msg_send(uint32_t port_id, const void *data, uint32_t length) {
+    if (port_id == 0 || port_id > PORT_LIMIT || data == NULL || length > MESSAGE_BYTES) return -1;
+    mach_port_t *port = &ports[port_id - 1U];
+    if (!port->active || port->count == PORT_QUEUE_DEPTH) return -1;
+    xbmb_message_t *message = &port->queue[port->tail];
+    message->id = port_id;
+    message->length = length;
+    const uint8_t *source = (const uint8_t *)data;
+    for (uint32_t i = 0; i < length; ++i) message->data[i] = source[i];
+    port->tail = (uint8_t)((port->tail + 1U) % PORT_QUEUE_DEPTH);
+    port->count++;
+    return 0;
+}
+
+static int mach_msg_receive(uint32_t port_id, void *output, uint32_t capacity, uint32_t *received) {
+    if (port_id == 0 || port_id > PORT_LIMIT || output == NULL || received == NULL) return -1;
+    mach_port_t *port = &ports[port_id - 1U];
+    if (!port->active || port->count == 0) return -1;
+    xbmb_message_t *message = &port->queue[port->head];
+    if (message->length > capacity) return -1;
+    uint8_t *destination = (uint8_t *)output;
+    for (uint32_t i = 0; i < message->length; ++i) destination[i] = message->data[i];
+    *received = message->length;
+    port->head = (uint8_t)((port->head + 1U) % PORT_QUEUE_DEPTH);
+    port->count--;
+    return 0;
+}
+
+static void memory_init(void) {
+    heap_cursor = (uintptr_t)__heap_start;
+}
+
 void kernel_main(void) {
     (void)boot_stack;
     (void)boot_stack_top;
+    uart_write("\n========================================\n");
+    uart_write(" XBMB Kernel Core 0.2 - AArch64\n");
+    uart_write(" Mach-inspired IPC / BSD-inspired ABI\n");
+    uart_write("========================================\n");
+    uart_write("[OK] Entered AArch64 kernel entry point\n");
+    uart_write("[OK] EL1 exception vectors installed\n");
+
+    memory_init();
+    void *probe = kmalloc(128U, 16U);
+    if (probe == NULL) panic("early heap initialization failed");
+    uart_write("[OK] Early physical heap allocator online at ");
+    uart_hex((uintptr_t)probe);
     uart_write("\n");
-    uart_write("========================================\n");
-    uart_write(" XBMB Kernel - ARM64 early boot\n");
-    uart_write(" XNU / BSD / Mach research project\n");
-    uart_write("========================================\n");
-    uart_write("[OK] AArch64 entry point reached\n");
-    uart_write("[OK] PL011 UART console online\n");
-    uart_write("[INFO] Running on QEMU virt (TCG)\n");
-    uart_write("[TODO] Exception vectors, MMU, allocator, scheduler, IPC, VFS\n");
-    uart_write("[INFO] Early boot test passed; CPU halted in WFE loop.\n");
-    for (;;) {
-        __asm__ volatile("wfe");
+
+    int port = mach_port_create();
+    static const char payload[] = "XBMB IPC self-test";
+    char received[MESSAGE_BYTES];
+    uint32_t received_length = 0;
+    if (port < 0 || mach_msg_send((uint32_t)port, payload, sizeof(payload)) != 0 ||
+        mach_msg_receive((uint32_t)port, received, sizeof(received), &received_length) != 0) {
+        panic("Mach-style message port self-test failed");
     }
+    if (received_length != sizeof(payload)) panic("IPC message length mismatch");
+    for (uint32_t i = 0; i < received_length; ++i) {
+        if (received[i] != payload[i]) panic("IPC message payload mismatch");
+    }
+    uart_write("[OK] Mach-style message ports and bounded queues online\n");
+    uart_write("[OK] Kernel allocator and IPC self-tests passed\n");
+    uart_write("[INFO] Interrupt controller, preemptive scheduler, MMU, VFS and user mode remain next milestones\n");
+    uart_write("[XBMB] Kernel core initialized; idle loop entered.\n");
+
+    for (;;) __asm__ volatile("wfe");
 }
