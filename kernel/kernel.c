@@ -159,8 +159,7 @@ static void interrupt_controller_init(void) {
     GICD_ISENABLER0 = (1U << TIMER_IRQ_ID);
     GICD_CTLR = 1U;
     GICC_CTLR = 1U;
-    __asm__ volatile("dsb sy
-isb");
+    __asm__ volatile("dsb sy\n isb");
 }
 
 void irq_handler(void) {
@@ -176,8 +175,7 @@ void irq_handler(void) {
 }
 
 static void interrupts_enable(void) {
-    __asm__ volatile("msr daifclr, #2
-isb");
+    __asm__ volatile("msr daifclr, #2\n isb");
 }
 
 void kernel_main(void) {
