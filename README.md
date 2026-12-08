@@ -1,44 +1,42 @@
-# XBMB WebOS 1.0.0
+# XBMB Kernel / WebOS 0.2
 
-**XBMB — XNU / BSD / Mach Based Kernel** is an independent operating-system research project with a browser-native control desktop for ARM64 development boards.
+**XBMB — XNU / BSD / Mach Based Kernel** is an independent ARM64 operating-system research project. It combines an original freestanding kernel core, a BSD-inspired userland direction, a Mach-inspired task/port IPC model, and a browser-based administration environment.
 
-This 1.0 release is a usable **WebOS control environment and kernel lab**, not a claim that the long-term XNU/Mach/BSD kernel is complete. The browser desktop runs on the UNO Q host and is accessed from Safari, Firefox or another modern browser. No local X11 or Wayland desktop is required.
+This release is a real bootable kernel-core milestone, not a claim of feature parity with XNU, FreeBSD, or macOS. The guest still runs under QEMU TCG and does not replace the Linux kernel on the Arduino UNO Q host.
 
-## Included in 1.0
+## Kernel core 0.2
 
-- Responsive desktop with System, Shell, Files, PKX, Lab, Browser launcher and Audit viewer.
+The AArch64 guest now provides:
+
+- EL2-to-EL1 transition when QEMU starts at EL2.
+- A cleared BSS region and dedicated 64 KiB boot stack.
+- A 2 KiB-aligned EL1 exception vector table.
+- Fatal exception diagnostics reporting ESR_EL1, ELR_EL1 and FAR_EL1 over PL011 UART.
+- A bounded early heap allocator with alignment checks.
+- Mach-inspired kernel message ports with bounded FIFO queues.
+- Boot-time allocator and IPC self-tests.
+- QEMU `virt` / Cortex-A57 / TCG build and boot validation.
+
+The current kernel is still an early microkernel core. It does not yet implement a GIC interrupt controller, timer interrupts, preemptive context switching, process address spaces, a configured MMU, user mode, a VFS, a full syscall ABI, or hardware drivers beyond the QEMU PL011 console.
+
+## WebOS control environment
+
+- Responsive browser desktop with System, Shell, Files, PKX, Lab, Browser launcher and Audit viewer.
 - Password login, HttpOnly/SameSite session cookie, 12-hour expiry and login throttling.
-- Host status API: CPU, architecture, RAM, uptime and load.
-- Restricted command shell with a fixed command allowlist; it never launches a host shell.
-- Workspace file manager with text editor, directory creation and deletion, confined to a persistent Docker volume.
-- PKX local manifest catalog: search, register and unregister built-in package metadata. It does not install executable payloads.
-- Audit log viewer for login, file, terminal, PKX and lab events.
-- ARM64 freestanding kernel boot experiment and QEMU TCG build/start/stop/serial controls.
-- Docker hardening: non-root process, read-only container root, dropped capabilities, no-new-privileges, PID/memory limits and loopback-only port binding.
-- End-to-end API smoke test covers authentication, health, workspace read/write/delete, shell, PKX, audit and logout.
-- GitHub Actions checks JavaScript syntax, runs the API smoke test, builds the ARM64 kernel and runs a QEMU boot smoke test.
+- Host status API and restricted command shell.
+- Workspace file manager confined to a persistent Docker volume.
+- Audit log for login, file, terminal, PKX and lab events.
+- QEMU build/start/stop/serial controls.
 
-## What the kernel does today
+The browser desktop runs on the UNO Q host and is accessed from Safari, Firefox or another modern browser. It does not require X11 or Wayland on the board.
 
-The current guest is an early-boot proof for QEMU virt / AArch64:
-- Enters at 0x40200000.
-- Sets up a private 64 KiB stack.
-- Writes a banner to the PL011 UART.
-- Halts in a WFE loop.
+## PKX status
 
-It does **not** yet provide exception vectors, MMU, memory allocator, GIC interrupts, scheduler, process model, Mach IPC, VFS, drivers, libc, BSD userland or a graphical guest session. XNU/Mach/BSD source code has not been merged into this kernel.
+PKX is still a local manifest catalog. It can register and remove package metadata, but it does not yet install executable archives, resolve dependencies, verify signatures or perform transactional upgrades. Those features require a defined archive format, trusted signing keys, a dependency solver, and safe install/rollback semantics. The web API deliberately does not execute arbitrary package scripts on the host.
 
-## Application behavior
+## Build everything with Docker Compose
 
-- **Browser:** opens HTTP(S) links in the browser on the device you're using. It does not stream a Firefox instance from the UNO Q.
-- **Shell:** provides safe, fixed commands for workspace and system status; arbitrary host commands are intentionally unavailable.
-- **Files:** operates only inside the persistent /workspace volume. Hidden internal state files are not exposed.
-- **PKX:** is a local metadata registry, not yet a binary package manager. No remote package code is executed.
-- **Lab:** builds the experimental ELF and runs it with QEMU TCG using a fixed 256 MiB guest memory profile.
-
-Docker containers share the host Linux kernel. QEMU TCG is used to test the separate experimental ARM64 kernel; Docker alone cannot boot a different kernel.
-
-## Deploy on Arduino UNO Q (Debian 13 ARM64)
+On the Arduino UNO Q (Debian 13 ARM64):
 
 ```sh
 git clone https://github.com/vjnzbcsbgf-maker/XBMB-kernel.git
@@ -46,13 +44,13 @@ cd XBMB-kernel
 cp .env.example .env
 ```
 
-Set a unique password in .env:
+Generate a strong local password:
 
 ```sh
 python3 -c 'import secrets; print("XBMB_PASSWORD="+secrets.token_urlsafe(32))'
 ```
 
-Copy that generated line into .env, then build and start:
+Put the generated line in `.env`, then run:
 
 ```sh
 docker compose up -d --build
@@ -60,44 +58,40 @@ docker compose ps
 docker compose logs --tail=100 xbmb-web
 ```
 
-Open http://127.0.0.1:8088 on the UNO Q. The port is deliberately bound to loopback. For remote access, use a private Tailscale Serve endpoint; do not publish port 8088 to the public Internet.
+**The image build compiles the ARM64 kernel.** On first startup, the prebuilt ELF is copied into the persistent guest workspace, so the Lab is ready without needing to press Build first. The Lab can still rebuild the guest on demand.
 
-To update:
+Open `http://127.0.0.1:8088` on the UNO Q. The port is intentionally bound to loopback. For remote access, publish it privately with Tailscale Serve; do not expose it to the public Internet.
 
-```sh
-cd ~/XBMB-kernel
-git pull --ff-only
-docker compose up -d --build
-```
-
-## Lab workflow
+## Kernel Lab
 
 1. Sign in to XBMB WebOS.
 2. Open **Lab**.
-3. Select **Compilar kernel**.
-4. When the build succeeds, select **Iniciar QEMU**.
-5. Read the serial output in the console panel; select **Detener** when finished.
+3. The prebuilt ARM64 kernel should already be marked as built.
+4. Select **Iniciar QEMU**.
+5. Read the PL011 serial output in the console panel.
+6. Select **Detener** to stop the guest.
 
-The QEMU guest is emulated using TCG and is not expected to provide native board performance.
+The QEMU guest is emulated with TCG. It is a development/test target, not native board execution.
+
+## Architecture roadmap
+
+1. Configure translation tables and enable the MMU.
+2. Add GICv2 interrupt-controller support and architectural timer interrupts.
+3. Implement context switching, scheduler, task lifecycle and user/kernel boundaries.
+4. Add a capability-oriented Mach-inspired IPC and port-rights model.
+5. Add VFS, block devices and a documented BSD-inspired syscall ABI.
+6. Build a minimal guest root filesystem and native userland.
+7. Evolve PKX into a signed, content-addressed package manager with dependency solving and transactional install/rollback.
+8. Add security policies, process isolation, audit controls and reproducible builds.
 
 ## Security boundaries
 
-- Never expose the Docker socket or host root filesystem to the web application.
-- The web terminal does not run arbitrary shell commands.
-- Workspace paths reject traversal and symbolic links.
-- Keep the service behind private access. The included authentication is intended for a single-user private lab, not an Internet-facing multi-tenant service.
-- Session memory resets when the container restarts; sign in again afterward.
-- Audit records are stored in the private persistent workspace.
-
-## Roadmap beyond 1.0
-
-1. AArch64 exception vectors, MMU and physical memory management.
-2. GIC support, timer interrupts, scheduler and context switching.
-3. IPC primitives and a Mach-inspired task/port model.
-4. VFS, device model and BSD-inspired syscall/userland ABI.
-5. PKX signed archives, trusted repositories, dependency solver and transactional installation.
-6. A bootable guest root filesystem and a genuinely remote graphical application environment.
+- Never mount the Docker socket or host root filesystem into the web application.
+- The web terminal uses a fixed command allowlist and does not run arbitrary host shell commands.
+- Keep the service behind private access. The included authentication is for a single-user private lab, not an Internet-facing multi-tenant service.
+- Docker containers share the host Linux kernel. QEMU is what executes the separate XBMB guest kernel.
+- Do not merge XNU or BSD source files without reviewing their exact source licenses and notices.
 
 ## License
 
-The project should not incorporate XNU or BSD source files until the exact source, license terms and required notices are reviewed. The present early-boot implementation is original project code.
+The current kernel-core implementation is original project code. Review and document licenses for any future imported components before integration.
