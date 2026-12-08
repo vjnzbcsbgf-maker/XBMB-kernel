@@ -52,4 +52,6 @@ jobs:
             exit "$status"
           fi
           cat build/serial.log
-          grep -q "Early boot test passed" build/serial.log
+          grep -q "EL1 exception vectors installed" build/serial.log
+          grep -q "Mach-style message ports and bounded queues online" build/serial.log
+          grep -q "Kernel core initialized" build/serial.log
