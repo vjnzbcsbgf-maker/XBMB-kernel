@@ -17,6 +17,7 @@ SECTIONS
         . = ALIGN(16);
         __bss_end = .;
     }
+    boot_stack_top = .;
     . = ALIGN(4096);
     __heap_start = .;
     __heap_limit = 0x4F000000;
