@@ -55,3 +55,4 @@ jobs:
           grep -q "EL1 exception vectors installed" build/serial.log
           grep -q "Mach-style message ports and bounded queues online" build/serial.log
           grep -q "Kernel core initialized" build/serial.log
+          grep -q "\[TIMER\] 1-second heartbeat" build/serial.log
