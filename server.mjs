@@ -61,6 +61,12 @@ async function ensureWorkspace() {
   await fs.mkdir(WORKSPACE, { recursive:true });
   await fs.mkdir(path.join(WORKSPACE, "packages"), { recursive:true });
   await fs.mkdir(path.join(WORKSPACE, "guest"), { recursive:true });
+  const guestKernel = path.join(WORKSPACE, "guest", "xbmb.elf");
+  try { await fs.access(guestKernel); }
+  catch {
+    try { await fs.copyFile(path.join(ROOT, "artifacts", "xbmb.elf"), guestKernel); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+  }
   const state = path.join(WORKSPACE, ".xbmb-packages.json");
   try { await fs.access(state); } catch { await fs.writeFile(state, "[]\n", { mode:0o600 }); }
 }
