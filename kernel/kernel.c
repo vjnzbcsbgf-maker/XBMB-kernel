@@ -54,17 +54,6 @@ static void uart_hex(uint64_t value) {
     }
 }
 
-static void uart_u32(uint32_t value) {
-    char digits[10];
-    unsigned count = 0;
-    if (value == 0) { uart_putc('0'); return; }
-    while (value && count < sizeof(digits)) {
-        digits[count++] = (char)('0' + value % 10U);
-        value /= 10U;
-    }
-    while (count) uart_putc(digits[--count]);
-}
-
 static void panic(const char *reason) {
     uart_write("\n[XBMB PANIC] ");
     uart_write(reason);
